@@ -1,0 +1,100 @@
+name: Capacity Simulator Docker Deploy
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      IMAGE_TAG: gha-${{ github.run_id }}
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+      ACA_ENV_NAME: ${{ vars.ACA_ENVIRONMENT_NAME }}
+      CONTAINER_APP_NAME: capacity-simulator
+      IMAGE_NAME: capacity-simulator
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Debug folder structure
+        run: |
+          ls -la
+          echo "-------------------"
+          ls -la Pat.Containers.CapacitySimulator || echo "Pat.Containers.CapacitySimulator folder not found"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push Capacity Simulator
+        uses: docker/build-push-action@v6
+        with:
+          context: ./Pat.Containers.CapacitySimulator
+          file: ./Pat.Containers.CapacitySimulator/Dockerfile
+          push: true
+          tags: ${{ vars.DOCKERHUB_USERNAME }}/capacity-simulator:${{ env.IMAGE_TAG }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Azure Login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy Capacity Simulator
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          IMAGE="$DOCKERHUB_USERNAME/$IMAGE_NAME:$IMAGE_TAG"
+
+          echo "Deploying image: $IMAGE"
+
+          if az containerapp show --name "$CONTAINER_APP_NAME" --resource-group "$RESOURCE_GROUP" --output none 2>/dev/null; then
+            echo "Container App exists → Updating..."
+            az containerapp update \
+              --name "$CONTAINER_APP_NAME" \
+              --resource-group "$RESOURCE_GROUP" \
+              --image "$IMAGE" \
+              --revision-suffix "sim-${{ github.run_number }}"
+          else
+            echo "Container App does not exist → Creating..."
+            az containerapp create \
+              --name "$CONTAINER_APP_NAME" \
+              --resource-group "$RESOURCE_GROUP" \
+              --environment "$ACA_ENV_NAME" \
+              --image "$IMAGE" \
+              --ingress internal \
+              --target-port 8080 \
+              --revision-suffix "sim-${{ github.run_number }}" \
+              --cpu 0.25 \
+              --memory 0.5Gi \
+              --min-replicas 0 \
+              --max-replicas 1
+          fi
+
+      - name: Show Simulator URL
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Deployment completed"
+          az containerapp show \
+            --name "$CONTAINER_APP_NAME" \
+            --resource-group "$RESOURCE_GROUP" \
+            --query "properties.configuration.ingress.fqdn" \
+            -o tsv
