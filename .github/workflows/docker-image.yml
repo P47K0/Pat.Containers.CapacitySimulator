@@ -41,7 +41,7 @@ jobs:
       - name: Build and push Capacity Simulator
         uses: docker/build-push-action@v6
         with:
-          context: ./Pat.Containers.CapacitySimulator
+          context: .
           file: ./Pat.Containers.CapacitySimulator/Dockerfile
           push: true
           tags: ${{ vars.DOCKERHUB_USERNAME }}/capacity-simulator:${{ env.IMAGE_TAG }}
