@@ -16,7 +16,7 @@ public sealed class ApiKeyFilter : IEndpointFilter
         EndpointFilterInvocationContext context,
         EndpointFilterDelegate next)
     {
-        var configuredKey = _configuration["AssessmentApiKey"];
+        var configuredKey = _configuration["SimulatorApiKey"];
 
         if (string.IsNullOrWhiteSpace(configuredKey))
         {
