@@ -71,9 +71,9 @@ jobs:
               --name "$CONTAINER_APP_NAME" \
               --resource-group "$RESOURCE_GROUP" \
               --image "$IMAGE" \
-              --revision-suffix "sim-${{ github.run_number }}"
               --set-env-vars \
-                SimulatorApiKey="$SIMULATOR_API_KEY"
+                SimulatorApiKey="$SIMULATOR_API_KEY" \
+              --revision-suffix "sim-${{ github.run_number }}"               
           else
             echo "Container App does not exist → Creating..."
             az containerapp create \
