@@ -23,7 +23,7 @@ simulation.MapPost("/start", (SimulationRequest request, SimulationCoordinator c
     return result.Success
         ? Results.Accepted("/api/simulation/status", result.Status)
         : Results.Conflict(result);
-});
+}).AddEndpointFilter<ApiKeyFilter>();
 
 simulation.MapPost("/stop", (SimulationCoordinator coordinator) =>
 {
@@ -32,7 +32,7 @@ simulation.MapPost("/stop", (SimulationCoordinator coordinator) =>
     return result.Success
         ? Results.Ok(result.Status)
         : Results.BadRequest(result);
-});
+}).AddEndpointFilter<ApiKeyFilter>();
 
 simulation.MapGet("/status", (SimulationCoordinator coordinator) =>
 {
@@ -45,5 +45,6 @@ app.MapGet("/health", () => Results.Ok(new
     service = "capacity-simulator",
     utcTime = DateTimeOffset.UtcNow
 }));
+
 
 app.Run();
