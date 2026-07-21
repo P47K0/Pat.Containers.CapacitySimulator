@@ -18,6 +18,7 @@ jobs:
       ACA_ENV_NAME: ${{ vars.ACA_ENVIRONMENT_NAME }}
       CONTAINER_APP_NAME: capacity-simulator
       IMAGE_NAME: capacity-simulator
+      SIMULATOR_API_KEY: ${{ secrets.SIMULATOR_API_KEY }}
 
     steps:
       - name: Checkout
@@ -71,6 +72,8 @@ jobs:
               --resource-group "$RESOURCE_GROUP" \
               --image "$IMAGE" \
               --revision-suffix "sim-${{ github.run_number }}"
+              --set-env-vars \
+                SimulatorApiKey="$SIMULATOR_API_KEY"
           else
             echo "Container App does not exist → Creating..."
             az containerapp create \
@@ -84,7 +87,9 @@ jobs:
               --cpu 0.25 \
               --memory 0.5Gi \
               --min-replicas 0 \
-              --max-replicas 1
+              --max-replicas 1 \
+              --env-vars \
+                SimulatorApiKey="$SIMULATOR_API_KEY"
           fi
 
       - name: Show Simulator URL
