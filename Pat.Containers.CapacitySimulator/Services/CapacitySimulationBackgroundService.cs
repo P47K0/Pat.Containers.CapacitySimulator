@@ -90,7 +90,7 @@ public sealed class CapacitySimulationBackgroundService : BackgroundService
                 request.RampUpSeconds,
                 elapsedSeconds);
 
-            BurnCpuForInterval(currentCpuTarget, tick, stoppingToken);
+            await BurnCpuForIntervalAsync(currentCpuTarget, tick, stoppingToken);
             AdjustMemory(memoryBlocks, currentMemoryTargetMb);
 
             var phase = elapsedSeconds < request.RampUpSeconds ? "Ramp-up phase" : "Steady phase";
@@ -118,7 +118,12 @@ public sealed class CapacitySimulationBackgroundService : BackgroundService
             return cpuTargetPercent;
 
         var progress = Math.Min(1.0, elapsedSeconds / (double)rampUpSeconds);
-        return (int)Math.Round(cpuTargetPercent * progress);
+        var scaled = (int)Math.Round(cpuTargetPercent * progress);
+
+        if (elapsedSeconds > 0 && scaled > 0)
+            return Math.Max(10, scaled);
+
+        return scaled;
     }
 
     private static int CalculateCurrentMemoryTarget(int memoryTargetMb, int rampUpSeconds, int elapsedSeconds)
@@ -133,13 +138,33 @@ public sealed class CapacitySimulationBackgroundService : BackgroundService
         return (int)Math.Round(memoryTargetMb * progress);
     }
 
-    private static void BurnCpuForInterval(int cpuPercent, TimeSpan interval, CancellationToken cancellationToken)
+    private static async Task BurnCpuForIntervalAsync(int cpuPercent, TimeSpan interval, CancellationToken cancellationToken)
     {
         if (cpuPercent <= 0)
+        {
+            await Task.Delay(interval, cancellationToken);
             return;
+        }
 
-        var boundedCpu = Math.Min(100, Math.Max(0, cpuPercent));
-        var busyTime = TimeSpan.FromMilliseconds(interval.TotalMilliseconds * (boundedCpu / 100.0));
+        var boundedCpu = Math.Clamp(cpuPercent, 0, 100);
+        var logicalProcessors = Math.Max(1, Environment.ProcessorCount);
+
+        var desiredWorkers = Math.Max(1,
+            (int)Math.Ceiling((boundedCpu / 100.0) * logicalProcessors));
+
+        var workerLoadPercent = boundedCpu / (double)desiredWorkers;
+        workerLoadPercent = Math.Min(100, Math.Max(1, workerLoadPercent));
+
+        var tasks = Enumerable.Range(0, desiredWorkers)
+            .Select(_ => Task.Run(() => BurnSingleWorker(workerLoadPercent, interval, cancellationToken), cancellationToken))
+            .ToArray();
+
+        await Task.WhenAll(tasks);
+    }
+
+    private static void BurnSingleWorker(double cpuPercent, TimeSpan interval, CancellationToken cancellationToken)
+    {
+        var busyTime = TimeSpan.FromMilliseconds(interval.TotalMilliseconds * (cpuPercent / 100.0));
         var idleTime = interval - busyTime;
 
         var sw = Stopwatch.StartNew();
@@ -148,7 +173,7 @@ public sealed class CapacitySimulationBackgroundService : BackgroundService
             Thread.SpinWait(100_000);
         }
 
-        if (idleTime > TimeSpan.Zero)
+        if (idleTime > TimeSpan.Zero && !cancellationToken.IsCancellationRequested)
         {
             Task.Delay(idleTime, cancellationToken).GetAwaiter().GetResult();
         }
