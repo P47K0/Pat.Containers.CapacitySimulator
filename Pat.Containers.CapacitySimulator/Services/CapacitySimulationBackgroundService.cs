@@ -150,7 +150,8 @@ public sealed class CapacitySimulationBackgroundService : BackgroundService
         var logicalProcessors = Math.Max(1, Environment.ProcessorCount);
 
         var desiredWorkers = Math.Max(1,
-            (int)Math.Ceiling((boundedCpu / 100.0) * logicalProcessors));
+          (int)Math.Ceiling((boundedCpu / 100.0) * logicalProcessors * 1.5));
+          desiredWorkers = Math.Min(logicalProcessors * 2, desiredWorkers);
 
         var workerLoadPercent = boundedCpu / (double)desiredWorkers;
         workerLoadPercent = Math.Min(100, Math.Max(1, workerLoadPercent));
@@ -168,10 +169,14 @@ public sealed class CapacitySimulationBackgroundService : BackgroundService
         var idleTime = interval - busyTime;
 
         var sw = Stopwatch.StartNew();
+        double value = 0;
+
         while (sw.Elapsed < busyTime && !cancellationToken.IsCancellationRequested)
         {
-            Thread.SpinWait(100_000);
+            value += Math.Sqrt(Environment.TickCount & 1023);
         }
+
+        GC.KeepAlive(value);
 
         if (idleTime > TimeSpan.Zero && !cancellationToken.IsCancellationRequested)
         {
