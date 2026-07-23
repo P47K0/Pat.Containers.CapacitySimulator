@@ -49,17 +49,6 @@ The simulator is not the main product. Its job is to make the advisor demo belie
 
 This separation improves the demo architecture because the advisor evaluates a target workload instead of judging itself. That makes the advisory story more realistic while keeping the overall solution small.
 
-## Extension plans
-
-Planned future improvements include:
-- More scenario types and tunable load patterns.
-- Better parameterization of CPU and memory pressure.
-- Namespace-friendly deployment templates for AKS demos.
-- Tighter integration with periodic advisor scans.
-- Better compatibility with alert-driven reassessment flows triggered by webhooks from Azure Monitor.
-
-In a later version, the simulator can remain simple while the advisor becomes smarter. That is the preferred direction: keep the load generator lightweight, and put most of the intelligence in the advisor layer.
-
 ## Notes
 
 This project is part of a practical AIOps showcase. It is meant to support demos, experiments, and short-lived validation scenarios, especially when a fast proof of concept is more valuable than a heavily engineered long-term setup.
