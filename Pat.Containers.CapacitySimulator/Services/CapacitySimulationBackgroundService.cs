@@ -1,5 +1,4 @@
 ﻿using Pat.Containers.CapacitySimulator.Models;
-using Pat.Containers.CapacitySimulator.Services;
 using System.Diagnostics;
 
 namespace Pat.Containers.CapacitySimulator.Services;
@@ -90,8 +89,8 @@ public sealed class CapacitySimulationBackgroundService : BackgroundService
                 request.RampUpSeconds,
                 elapsedSeconds);
 
-            await BurnCpuForIntervalAsync(currentCpuTarget, tick, stoppingToken);
             AdjustMemory(memoryBlocks, currentMemoryTargetMb);
+            await BurnCpuForIntervalAsync(currentCpuTarget, tick, stoppingToken);
 
             var phase = elapsedSeconds < request.RampUpSeconds ? "Ramp-up phase" : "Steady phase";
 
@@ -100,8 +99,6 @@ public sealed class CapacitySimulationBackgroundService : BackgroundService
                 currentMemoryTargetMb,
                 phase,
                 "Running");
-
-            await Task.Delay(tick, stoppingToken);
         }
 
         memoryBlocks.Clear();
@@ -148,13 +145,10 @@ public sealed class CapacitySimulationBackgroundService : BackgroundService
 
         var boundedCpu = Math.Clamp(cpuPercent, 0, 100);
         var logicalProcessors = Math.Max(1, Environment.ProcessorCount);
+        var desiredWorkers = Math.Max(1, (int)Math.Ceiling((boundedCpu / 100.0) * logicalProcessors));
+        desiredWorkers = Math.Min(logicalProcessors, desiredWorkers);
 
-        var desiredWorkers = Math.Max(1,
-          (int)Math.Ceiling((boundedCpu / 100.0) * logicalProcessors * 1.5));
-          desiredWorkers = Math.Min(logicalProcessors * 2, desiredWorkers);
-
-        var workerLoadPercent = boundedCpu / (double)desiredWorkers;
-        workerLoadPercent = Math.Min(100, Math.Max(1, workerLoadPercent));
+        var workerLoadPercent = Math.Min(100, Math.Max(1, boundedCpu / (double)desiredWorkers));
 
         var tasks = Enumerable.Range(0, desiredWorkers)
             .Select(_ => Task.Run(() => BurnSingleWorker(workerLoadPercent, interval, cancellationToken), cancellationToken))
@@ -173,14 +167,17 @@ public sealed class CapacitySimulationBackgroundService : BackgroundService
 
         while (sw.Elapsed < busyTime && !cancellationToken.IsCancellationRequested)
         {
-            value += Math.Sqrt(Environment.TickCount & 1023);
+            for (var i = 0; i < 10_000; i++)
+            {
+                value += Math.Sqrt((i + Environment.TickCount) & 1023);
+            }
         }
 
         GC.KeepAlive(value);
 
         if (idleTime > TimeSpan.Zero && !cancellationToken.IsCancellationRequested)
         {
-            Task.Delay(idleTime, cancellationToken).GetAwaiter().GetResult();
+            Thread.Sleep(idleTime);
         }
     }
 
@@ -193,7 +190,13 @@ public sealed class CapacitySimulationBackgroundService : BackgroundService
 
         while (memoryBlocks.Count < requiredBlocks)
         {
-            memoryBlocks.Add(new byte[blockSizeMb * 1024 * 1024]);
+            var block = new byte[blockSizeMb * 1024 * 1024];
+            for (var i = 0; i < block.Length; i += 4096)
+            {
+                block[i] = 1;
+            }
+
+            memoryBlocks.Add(block);
         }
 
         while (memoryBlocks.Count > requiredBlocks)
