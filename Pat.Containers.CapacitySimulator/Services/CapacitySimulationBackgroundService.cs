@@ -144,41 +144,28 @@ public sealed class CapacitySimulationBackgroundService : BackgroundService
         }
 
         var boundedCpu = Math.Clamp(cpuPercent, 0, 100);
-        var logicalProcessors = Math.Max(1, Environment.ProcessorCount);
-        var desiredWorkers = Math.Max(1, (int)Math.Ceiling((boundedCpu / 100.0) * logicalProcessors));
-        desiredWorkers = Math.Min(logicalProcessors, desiredWorkers);
+        var intervalStopwatch = Stopwatch.StartNew();
+        double accumulator = 0;
 
-        var workerLoadPercent = Math.Min(100, Math.Max(1, boundedCpu / (double)desiredWorkers));
-
-        var tasks = Enumerable.Range(0, desiredWorkers)
-            .Select(_ => Task.Run(() => BurnSingleWorker(workerLoadPercent, interval, cancellationToken), cancellationToken))
-            .ToArray();
-
-        await Task.WhenAll(tasks);
-    }
-
-    private static void BurnSingleWorker(double cpuPercent, TimeSpan interval, CancellationToken cancellationToken)
-    {
-        var busyTime = TimeSpan.FromMilliseconds(interval.TotalMilliseconds * (cpuPercent / 100.0));
-        var idleTime = interval - busyTime;
-
-        var sw = Stopwatch.StartNew();
-        double value = 0;
-
-        while (sw.Elapsed < busyTime && !cancellationToken.IsCancellationRequested)
+        while (intervalStopwatch.Elapsed < interval && !cancellationToken.IsCancellationRequested)
         {
-            for (var i = 0; i < 10_000; i++)
+            var cycleStopwatch = Stopwatch.StartNew();
+            while (cycleStopwatch.ElapsedMilliseconds < 100 && !cancellationToken.IsCancellationRequested)
             {
-                value += Math.Sqrt((i + Environment.TickCount) & 1023);
+                for (var i = 0; i < 250_000; i++)
+                {
+                    accumulator += Math.Sqrt((i + Environment.TickCount) & 2047);
+                }
+            }
+
+            var sleepMilliseconds = 100 - boundedCpu;
+            if (sleepMilliseconds > 0)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(sleepMilliseconds), cancellationToken);
             }
         }
 
-        GC.KeepAlive(value);
-
-        if (idleTime > TimeSpan.Zero && !cancellationToken.IsCancellationRequested)
-        {
-            Thread.Sleep(idleTime);
-        }
+        GC.KeepAlive(accumulator);
     }
 
     private static void AdjustMemory(List<byte[]> memoryBlocks, int targetMemoryMb)
