@@ -135,37 +135,52 @@ public sealed class CapacitySimulationBackgroundService : BackgroundService
         return (int)Math.Round(memoryTargetMb * progress);
     }
 
-    private static async Task BurnCpuForIntervalAsync(int cpuPercent, TimeSpan interval, CancellationToken cancellationToken)
+    private static Task BurnCpuForIntervalAsync(int cpuPercent, TimeSpan interval, CancellationToken cancellationToken)
     {
         if (cpuPercent <= 0)
         {
-            await Task.Delay(interval, cancellationToken);
-            return;
+            return Task.Delay(interval, cancellationToken);
         }
 
-        var boundedCpu = Math.Clamp(cpuPercent, 0, 100);
-        var intervalStopwatch = Stopwatch.StartNew();
-        double accumulator = 0;
+        var workerCount = cpuPercent >= 100 ? 1 : 1;
 
-        while (intervalStopwatch.Elapsed < interval && !cancellationToken.IsCancellationRequested)
+        return Task.Run(async () =>
         {
-            var cycleStopwatch = Stopwatch.StartNew();
-            while (cycleStopwatch.ElapsedMilliseconds < 100 && !cancellationToken.IsCancellationRequested)
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            linkedCts.CancelAfter(interval);
+
+            var token = linkedCts.Token;
+            var workers = new Task[workerCount];
+
+            for (var w = 0; w < workerCount; w++)
             {
-                for (var i = 0; i < 250_000; i++)
+                workers[w] = Task.Run(() =>
                 {
-                    accumulator += Math.Sqrt((i + Environment.TickCount) & 2047);
-                }
+                    double accumulator = 0;
+                    var spinner = new SpinWait();
+
+                    while (!token.IsCancellationRequested)
+                    {
+                        for (var i = 0; i < 1_000_000; i++)
+                        {
+                            accumulator += Math.Sqrt((i + Environment.TickCount) & 2047);
+                        }
+
+                        spinner.SpinOnce();
+                    }
+
+                    GC.KeepAlive(accumulator);
+                }, token);
             }
 
-            var sleepMilliseconds = 100 - boundedCpu;
-            if (sleepMilliseconds > 0)
+            try
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(sleepMilliseconds), cancellationToken);
+                await Task.WhenAll(workers);
             }
-        }
-
-        GC.KeepAlive(accumulator);
+            catch (OperationCanceledException)
+            {
+            }
+        }, cancellationToken);
     }
 
     private static void AdjustMemory(List<byte[]> memoryBlocks, int targetMemoryMb)
